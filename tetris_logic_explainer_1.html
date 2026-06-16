@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>方塊遊戲邏輯解說</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background: #000;
+  font-family: 'Arial Rounded MT Bold', Arial, sans-serif;
+  min-height: 100vh;
+  padding: 20px;
+  color: #fff;
+}
+h1 {
+  text-align:center;
+  color:#ff914d;
+  font-size:22px;
+  margin-bottom:6px;
+  letter-spacing:2px;
+}
+.subtitle { text-align:center; color:rgba(255,255,255,0.5); font-size:13px; margin-bottom:20px; }
+
+#tabs {
+  display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-bottom:20px;
+}
+.tab {
+  padding:8px 16px;
+  border-radius:20px;
+  border:1.5px solid rgba(255,145,77,0.35);
+  background:rgba(255,145,77,0.07);
+  color:rgba(255,255,255,0.5);
+  font-size:13px;
+  font-weight:bold;
+  cursor:pointer;
+  transition:all 0.2s;
+}
+.tab:hover { border-color:#ff914d; color:#ff914d; }
+.tab.active {
+  background:#ff914d;
+  color:#000;
+  border-color:#ff914d;
+  box-shadow:0 0 16px rgba(255,145,77,0.45);
+}
+
+.section { display:none; }
+.section.active { display:flex; gap:20px; flex-wrap:wrap; justify-content:center; }
+
+.card {
+  background:#111;
+  border-radius:16px;
+  border:1.5px solid rgba(255,145,77,0.25);
+  padding:16px;
+  box-shadow:0 4px 24px rgba(255,145,77,0.08);
+}
+.card h2 { color:#ff914d; font-size:15px; margin-bottom:10px; }
+.card p  { color:rgba(255,255,255,0.55); font-size:12px; line-height:1.8; }
+.card p b { color:#fff; }
+code {
+  background:rgba(255,145,77,0.15);
+  color:#ff914d;
+  padding:2px 7px;
+  border-radius:5px;
+  font-size:11px;
+}
+
+canvas { display:block; border-radius:10px; }
+
+.steps { display:flex; gap:6px; margin-top:10px; justify-content:center; flex-wrap:wrap; }
+.step {
+  padding:4px 12px;
+  border-radius:12px;
+  background:rgba(255,145,77,0.08);
+  color:rgba(255,255,255,0.45);
+  font-size:11px;
+  font-weight:bold;
+  cursor:pointer;
+  border:1.5px solid rgba(255,145,77,0.2);
+  transition:all 0.2s;
+}
+.step:hover { color:#ff914d; border-color:#ff914d; }
+.step.active { background:#ff914d; color:#000; border-color:#ff914d; }
+
+.ctrl-row { display:flex; gap:8px; margin-top:10px; justify-content:center; }
+.btn {
+  padding:6px 16px;
+  border-radius:14px;
+  border:1.5px solid #ff914d;
+  background:transparent;
+  color:#ff914d;
+  font-size:12px;
+  font-weight:bold;
+  cursor:pointer;
+  transition:all 0.2s;
+}
+.btn:hover { background:#ff914d; color:#000; box-shadow:0 0 12px rgba(255,145,77,0.4); }
+.btn:active { transform:scale(0.95); }
+</style>
+</head>
+<body>
+<h1>▣ 方塊遊戲 — 五大核心邏輯</h1>
+<p class="subtitle">點選下方標籤，看動畫演示每個系統怎麼運作</p>
+
+<div id="tabs">
+  <div class="tab active" onclick="switchTab(0)">① 方塊生成</div>
+  <div class="tab" onclick="switchTab(1)">② 碰撞偵測</div>
+  <div class="tab" onclick="switchTab(2)">③ 旋轉系統</div>
+  <div class="tab" onclick="switchTab(3)">④ 消行邏輯</div>
+  <div class="tab" onclick="switchTab(4)">⑤ 遊戲循環</div>
+</div>
+
+<!-- ① 方塊生成 -->
+<div class="section active" id="sec0">
+  <div class="card">
+    <h2>① 方塊生成 — 7種形狀如何產生</h2>
+    <canvas id="c0" width="340" height="280"></canvas>
+    <div class="ctrl-row">
+      <button class="btn" onclick="gen_next()">下一個方塊 →</button>
+      <button class="btn" onclick="gen_auto()">自動展示</button>
+    </div>
+    <p style="margin-top:10px;">每種形狀用 <b>2D陣列</b> 定義，1=有格子，0=空。<br>
+    隨機選出後，放在盤面 <b>頂部中間</b> 開始下落。</p>
+  </div>
+  <div class="card" style="max-width:260px;">
+    <h2>形狀矩陣示意</h2>
+    <canvas id="c0b" width="220" height="260"></canvas>
+    <p style="margin-top:8px;">暗色格 = 0（空）<br>亮色格 = 1（方塊）</p>
+  </div>
+</div>
+
+<!-- ② 碰撞偵測 -->
+<div class="section" id="sec1">
+  <div class="card">
+    <h2>② 碰撞偵測 — 能不能移動？</h2>
+    <canvas id="c1" width="340" height="320"></canvas>
+    <div class="steps" id="steps1">
+      <div class="step active" onclick="col_step(0)">下移</div>
+      <div class="step" onclick="col_step(1)">左移</div>
+      <div class="step" onclick="col_step(2)">右移（撞牆）</div>
+      <div class="step" onclick="col_step(3)">落地</div>
+    </div>
+    <p style="margin-top:10px;">每次移動前，先 <b>預測新位置</b> 的每個格子：<br>
+    ✅ 在盤面內 且 該格為空 → 允許移動<br>
+    ❌ 超出邊界 或 已有方塊 → 拒絕</p>
+  </div>
+</div>
+
+<!-- ③ 旋轉系統 -->
+<div class="section" id="sec2">
+  <div class="card">
+    <h2>③ 旋轉系統 — 矩陣轉置</h2>
+    <canvas id="c2" width="340" height="300"></canvas>
+    <div class="ctrl-row">
+      <button class="btn" onclick="rot_step()">順時針旋轉 🔄</button>
+      <button class="btn" onclick="rot_reset()">重置</button>
+    </div>
+    <p style="margin-top:10px;">旋轉 = <b>矩陣轉置 + 左右翻轉</b><br>
+    新座標：<code>new[x][rows-1-y] = old[y][x]</code><br>
+    旋轉後若碰牆，自動左右微調（Wall Kick）</p>
+  </div>
+  <div class="card" style="max-width:240px;">
+    <h2>旋轉公式視覺化</h2>
+    <canvas id="c2b" width="200" height="280"></canvas>
+  </div>
+</div>
+
+<!-- ④ 消行邏輯 -->
+<div class="section" id="sec3">
+  <div class="card">
+    <h2>④ 消行邏輯 — 滿行自動消除</h2>
+    <canvas id="c3" width="260" height="340"></canvas>
+    <div class="ctrl-row">
+      <button class="btn" onclick="line_play()">播放動畫</button>
+    </div>
+    <p style="margin-top:10px;">每次方塊落定後，從 <b>底部往上掃描</b> 每一行：<br>
+    • 全滿 → 閃爍 → 刪除該行<br>
+    • 上方所有行 <b>往下移動</b> 補位<br>
+    • 同時消多行 → 分數倍增獎勵</p>
+  </div>
+  <div class="card" style="max-width:220px;">
+    <h2>計分公式</h2>
+    <canvas id="c3b" width="180" height="220"></canvas>
+    <p style="margin-top:8px; font-size:11px;">消越多行 × 當前 Level<br>分數暴增！</p>
+  </div>
+</div>
+
+<!-- ⑤ 遊戲循環 -->
+<div class="section" id="sec4">
+  <div class="card">
+    <h2>⑤ 遊戲循環 — requestAnimationFrame</h2>
+    <canvas id="c4" width="480" height="320"></canvas>
+    <div class="ctrl-row">
+      <button class="btn" onclick="loop_play()">播放 / 暫停</button>
+    </div>
+    <p style="margin-top:10px;">每一幀（~16ms）：計算 <b>累積時間</b>，時間到就 <b>讓方塊下落一格</b>。<br>
+    Level 越高 → 下落間隔越短 → 速度越快。</p>
+  </div>
+</div>
+
+<script>
+// ── Palette ────────────────────────────────────────
+const ORANGE = '#ff914d';
+const WHITE  = '#ffffff';
+const DIM    = 'rgba(255,255,255,0.18)';
+const GRID   = 'rgba(255,145,77,0.12)';
+const GRIDBORDER = 'rgba(255,145,77,0.2)';
+
+const COLORS =['#ffb3d1','#b3d4ff','#b3ffda','#ffe4b3','#e4b3ff','#b3fff0','#fff0b3'];
+const BORDERS=['#ff7eb3','#7eb3ff','#7effc4','#ffbe7e','#be7eff','#7efff0','#ffe07e'];
+const EMOJIS =['🌈','🏰','🐱','⭐','🎸','💐','🎁'];
+const SHAPES =[
+  [[1,1,0],[0,1,1],[0,0,0]],
+  [[0,1,1],[1,1,0],[0,0,0]],
+  [[1,0,0],[1,1,1],[0,0,0]],
+  [[0,0,1],[1,1,1],[0,0,0]],
+  [[0,1,0],[1,1,1],[0,0,0]],
+  [[1,1],[1,1]],
+  [[1,1,1,1]],
+];
+const NAMES=['S形','Z形','L形','J形','T形','O形','I形'];
+
+function rr(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);
+  ctx.closePath();
+}
+
+function drawBlock(ctx,x,y,sz,ci,alpha=1){
+  ctx.save(); ctx.globalAlpha=alpha;
+  rr(ctx,x+1,y+1,sz-2,sz-2,4);
+  ctx.fillStyle=COLORS[ci]; ctx.fill();
+  const g=ctx.createLinearGradient(x,y,x,y+sz);
+  g.addColorStop(0,'rgba(255,255,255,0.55)');
+  g.addColorStop(0.6,'rgba(255,255,255,0.1)');
+  g.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=g; ctx.fill();
+  ctx.strokeStyle=BORDERS[ci]; ctx.lineWidth=1.5; ctx.stroke();
+  ctx.font=`${sz*0.5}px serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(EMOJIS[ci],x+sz/2,y+sz/2+1);
+  ctx.restore();
+}
+
+function drawShape(ctx,shape,ox,oy,sz,ci,alpha=1){
+  for(let r=0;r<shape.length;r++)
+    for(let c=0;c<shape[r].length;c++)
+      if(shape[r][c]) drawBlock(ctx,ox+c*sz,oy+r*sz,sz,ci,alpha);
+}
+
+function clearC(ctx,canvas){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#111';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+}
+
+// ── Tab switch ──────────────────────────────────────
+const sections=document.querySelectorAll('.section');
+const tabs=document.querySelectorAll('.tab');
+let currentTab=0;
+function switchTab(i){
+  sections[currentTab].classList.remove('active');
+  tabs[currentTab].classList.remove('active');
+  currentTab=i;
+  sections[i].classList.add('active');
+  tabs[i].classList.add('active');
+  if(i===0)gen_init();
+  if(i===1)col_init();
+  if(i===2)rot_init();
+  if(i===3)line_init();
+  if(i===4)loop_init();
+}
+
+// ── ① 方塊生成 ────────────────────────────────────
+const c0=document.getElementById('c0'), ctx0=c0.getContext('2d');
+const c0b=document.getElementById('c0b'), ctx0b=c0b.getContext('2d');
+let gen_idx=0, gen_timer=null, gen_auto_on=false;
+
+function gen_init(){
+  gen_idx=0;
+  if(gen_timer)clearInterval(gen_timer); gen_timer=null; gen_auto_on=false;
+  gen_draw();
+}
+
+function gen_draw(){
+  clearC(ctx0,c0);
+  const sz=32, cols=10;
+  for(let r=0;r<8;r++) for(let c=0;c<cols;c++){
+    ctx0.save();
+    rr(ctx0,10+c*sz,10+r*sz,sz-1,sz-1,3);
+    ctx0.fillStyle=GRID; ctx0.fill();
+    ctx0.strokeStyle=GRIDBORDER; ctx0.lineWidth=0.5; ctx0.stroke();
+    ctx0.restore();
+  }
+  ctx0.fillStyle=ORANGE; ctx0.font='bold 11px Arial'; ctx0.textAlign='left';
+  ctx0.fillText(`當前：${NAMES[gen_idx]}`,10,275);
+  ctx0.fillStyle='rgba(255,255,255,0.4)'; ctx0.textAlign='right';
+  ctx0.fillText('從頂部中間生成 ↓',330,275);
+  const shape=SHAPES[gen_idx];
+  const startX=Math.floor((cols-shape[0].length)/2);
+  drawShape(ctx0,shape,10+startX*sz,10,sz,gen_idx);
+
+  clearC(ctx0b,c0b);
+  ctx0b.fillStyle=ORANGE; ctx0b.font='bold 12px Arial'; ctx0b.textAlign='left';
+  ctx0b.fillText('全部 7 種形狀：',10,16);
+  for(let i=0;i<7;i++){
+    const s=SHAPES[i], sz2=16;
+    const ox=10+(i%4)*52, oy=30+Math.floor(i/4)*70;
+    ctx0b.fillStyle=i===gen_idx?ORANGE:'rgba(255,255,255,0.3)';
+    ctx0b.font=`${i===gen_idx?'bold ':''  }11px Arial`;
+    ctx0b.fillText(NAMES[i],ox,oy-2);
+    drawShape(ctx0b,s,ox,oy,sz2,i,i===gen_idx?1:0.35);
+    if(i===gen_idx){
+      ctx0b.save();
+      ctx0b.strokeStyle=ORANGE; ctx0b.lineWidth=1.5; ctx0b.setLineDash([3,3]);
+      ctx0b.strokeRect(ox-4,oy-14,s[0].length*sz2+8,s.length*sz2+18);
+      ctx0b.restore();
+    }
+  }
+}
+
+function gen_next(){
+  if(gen_timer)clearInterval(gen_timer); gen_timer=null; gen_auto_on=false;
+  gen_idx=(gen_idx+1)%7; gen_draw();
+}
+function gen_auto(){
+  if(gen_auto_on){gen_auto_on=false;clearInterval(gen_timer);gen_timer=null;return;}
+  gen_auto_on=true;
+  gen_timer=setInterval(()=>{gen_idx=(gen_idx+1)%7;gen_draw();},900);
+}
+
+// ── ② 碰撞偵測 ────────────────────────────────────
+const c1=document.getElementById('c1'), ctx1=c1.getContext('2d');
+let col_s=0;
+const COL_BOARD=[
+  [0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],
+  [0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,1,1,0,0,0,0],[1,1,1,1,0,0,0,0],
+];
+const COL_SCEN=[
+  {px:3,py:1,dx:0,dy:1, label:'嘗試下移', ok:true,  reason:'↓ 目標格為空，允許移動'},
+  {px:2,py:4,dx:-1,dy:0,label:'嘗試左移', ok:true,  reason:'← 目標格為空，允許移動'},
+  {px:5,py:3,dx:1,dy:0, label:'嘗試右移', ok:false, reason:'❌ x=8 超出右邊界，拒絕'},
+  {px:3,py:4,dx:0,dy:1, label:'嘗試下移（落地）',ok:false,reason:'❌ 下方已有方塊，拒絕 → 鎖定'},
+];
+function col_init(){col_s=0;col_draw();}
+function col_step(i){col_s=i;document.querySelectorAll('#steps1 .step').forEach((s,idx)=>s.classList.toggle('active',idx===i));col_draw();}
+function col_draw(){
+  clearC(ctx1,c1);
+  const sz=34, sc=COL_SCEN[col_s];
+  for(let r=0;r<8;r++) for(let c=0;c<8;c++){
+    ctx1.save();
+    rr(ctx1,10+c*sz,10+r*sz,sz-1,sz-1,3);
+    if(COL_BOARD[r][c]){
+      ctx1.fillStyle=COLORS[2]; ctx1.fill();
+      ctx1.strokeStyle=BORDERS[2]; ctx1.lineWidth=1.5; ctx1.stroke();
+      ctx1.font='14px serif'; ctx1.textAlign='center'; ctx1.textBaseline='middle';
+      ctx1.fillText(EMOJIS[2],10+c*sz+sz/2,10+r*sz+sz/2+1);
+    } else {
+      ctx1.fillStyle=GRID; ctx1.fill();
+      ctx1.strokeStyle=GRIDBORDER; ctx1.lineWidth=0.5; ctx1.stroke();
+    }
+    ctx1.restore();
+  }
+  const tshape=[[0,1,0],[1,1,1]];
+  drawShape(ctx1,tshape,10+sc.px*sz,10+sc.py*sz,sz,4);
+  const tx=sc.px+sc.dx, ty=sc.py+sc.dy;
+  ctx1.save(); ctx1.globalAlpha=0.4; ctx1.setLineDash([4,4]);
+  for(let r=0;r<tshape.length;r++) for(let c=0;c<tshape[r].length;c++) if(tshape[r][c]){
+    rr(ctx1,10+(tx+c)*sz,10+(ty+r)*sz,sz-1,sz-1,3);
+    ctx1.strokeStyle=sc.ok?'#22c55e':'#ef4444';
+    ctx1.lineWidth=2; ctx1.stroke();
+  }
+  ctx1.restore();
+  // Result box
+  ctx1.save();
+  rr(ctx1,10,290,320,26,8);
+  ctx1.fillStyle=sc.ok?'rgba(34,197,94,0.15)':'rgba(239,68,68,0.15)'; ctx1.fill();
+  ctx1.strokeStyle=sc.ok?'#22c55e':'#ef4444'; ctx1.lineWidth=1.5; ctx1.stroke();
+  ctx1.fillStyle=sc.ok?'#4ade80':'#f87171';
+  ctx1.font='bold 12px Arial'; ctx1.textAlign='left';
+  ctx1.fillText(`${sc.label}　${sc.reason}`,18,307);
+  ctx1.restore();
+}
+
+// ── ③ 旋轉系統 ────────────────────────────────────
+const c2=document.getElementById('c2'), ctx2=c2.getContext('2d');
+const c2b=document.getElementById('c2b'), ctx2b=c2b.getContext('2d');
+let rot_shape=[[0,1,0],[1,1,1],[0,0,0]], rot_ci=4, rot_count=0;
+
+function rot_init(){rot_shape=[[0,1,0],[1,1,1],[0,0,0]];rot_count=0;rot_draw();}
+function rotate(s){
+  const rows=s.length,cols=s[0].length;
+  const r=Array.from({length:cols},()=>Array(rows).fill(0));
+  for(let y=0;y<rows;y++) for(let x=0;x<cols;x++) r[x][rows-1-y]=s[y][x];
+  return r;
+}
+function rot_step(){
+  rot_shape=rotate(rot_shape); rot_count=(rot_count+1)%4; rot_draw();
+}
+function rot_reset(){rot_shape=[[0,1,0],[1,1,1],[0,0,0]];rot_count=0;rot_draw();}
+function rot_draw(){
+  clearC(ctx2,c2);
+  const sz=36;
+  ctx2.fillStyle='rgba(255,255,255,0.4)'; ctx2.font='bold 12px Arial'; ctx2.textAlign='left';
+  ctx2.fillText('旋轉前',20,22);
+  ctx2.fillText('旋轉後',200,22);
+  const prev=rot_count===0?[[0,1,0],[1,1,1],[0,0,0]]:null;
+  drawShape(ctx2, prev||rot_shape, 20, 30, sz, rot_ci, prev?0.4:1);
+  // Arrow
+  ctx2.save();
+  ctx2.strokeStyle=ORANGE; ctx2.lineWidth=2.5;
+  ctx2.beginPath(); ctx2.moveTo(155,100); ctx2.lineTo(185,100); ctx2.stroke();
+  ctx2.fillStyle=ORANGE;
+  ctx2.beginPath(); ctx2.moveTo(185,94); ctx2.lineTo(195,100); ctx2.lineTo(185,106); ctx2.fill();
+  ctx2.restore();
+  drawShape(ctx2,rot_shape,200,30,sz,rot_ci);
+  ctx2.fillStyle=ORANGE; ctx2.font='bold 13px Arial'; ctx2.textAlign='center';
+  ctx2.fillText(`已旋轉 ${rot_count} 次（每次 +90°）`,c2.width/2,245);
+
+  // Formula
+  clearC(ctx2b,c2b);
+  ctx2b.fillStyle=ORANGE; ctx2b.font='bold 12px Arial'; ctx2b.textAlign='left';
+  ctx2b.fillText('旋轉公式：',10,20);
+  ctx2b.fillStyle='rgba(255,255,255,0.7)'; ctx2b.font='11px monospace';
+  ['new[x][rows-1-y]','  = old[y][x]','','逐格座標轉換：'].forEach((l,i)=>{ctx2b.fillText(l,10,40+i*18);});
+  const sz2=18;
+  drawShape(ctx2b,rot_shape,10,115,sz2,rot_ci);
+  for(let r=0;r<rot_shape.length;r++) for(let c=0;c<rot_shape[r].length;c++) if(rot_shape[r][c]){
+    ctx2b.fillStyle='rgba(255,145,77,0.85)'; ctx2b.font='8px Arial'; ctx2b.textAlign='center';
+    ctx2b.fillText(`${c},${r}`,10+c*sz2+sz2/2,115+r*sz2+sz2-2);
+  }
+  ctx2b.fillStyle='rgba(255,255,255,0.35)'; ctx2b.font='11px Arial'; ctx2b.textAlign='left';
+  ctx2b.fillText('格子內顯示 x,y 座標',10,215);
+}
+
+// ── ④ 消行邏輯 ────────────────────────────────────
+const c3=document.getElementById('c3'), ctx3=c3.getContext('2d');
+const c3b=document.getElementById('c3b'), ctx3b=c3b.getContext('2d');
+let line_board, line_phase=0, line_raf2=null, line_flash=0, line_frame=0;
+
+function line_init(){
+  line_board=[[0,0,0,0,0,0],[0,0,0,0,0,0],[0,4,0,0,0,0],[0,4,4,0,0,0],[1,1,1,1,1,1],[0,5,5,5,0,0],[1,1,1,1,1,1],[2,2,0,2,2,2]];
+  line_phase=0; line_flash=0; line_frame=0;
+  if(line_raf2)cancelAnimationFrame(line_raf2);
+  line_draw(); line_score_draw();
+}
+function line_play(){
+  if(line_phase>2){line_init();return;}
+  cancelAnimationFrame(line_raf2); animLine();
+}
+function animLine(){
+  line_frame++;
+  if(line_phase===0){
+    line_flash=(line_flash+1)%8; line_draw();
+    if(line_frame<40){line_raf2=requestAnimationFrame(animLine);}
+    else{line_phase=1;line_frame=0;line_raf2=requestAnimationFrame(animLine);}
+  } else if(line_phase===1){
+    line_board.splice(6,1); line_board.splice(4,1);
+    line_board.unshift([0,0,0,0,0,0]); line_board.unshift([0,0,0,0,0,0]);
+    line_phase=2; line_frame=0; line_draw(); line_raf2=requestAnimationFrame(animLine);
+  } else if(line_phase===2){
+    line_draw();
+    if(line_frame<30){line_raf2=requestAnimationFrame(animLine);}
+    else{line_phase=3;line_draw();}
+  }
+}
+function line_draw(){
+  clearC(ctx3,c3);
+  const sz=34, cols=6, rows=8, ox=14;
+  for(let r=0;r<rows;r++){
+    const isFull=line_board[r].every(v=>v>0);
+    const flash=isFull&&line_phase===0&&line_flash%2===0;
+    for(let c=0;c<cols;c++){
+      const v=line_board[r][c];
+      ctx3.save();
+      rr(ctx3,ox+c*sz,10+r*sz,sz-1,sz-1,3);
+      if(v>0){
+        if(flash){ctx3.fillStyle='rgba(255,145,77,0.9)';ctx3.fill();ctx3.strokeStyle=ORANGE;ctx3.lineWidth=2;ctx3.stroke();}
+        else{ctx3.fillStyle=COLORS[v-1];ctx3.fill();ctx3.strokeStyle=BORDERS[v-1];ctx3.lineWidth=1.5;ctx3.stroke();}
+        ctx3.font='14px serif';ctx3.textAlign='center';ctx3.textBaseline='middle';
+        ctx3.fillText(flash?'✨':EMOJIS[v-1],ox+c*sz+sz/2,10+r*sz+sz/2+1);
+      } else {
+        ctx3.fillStyle=GRID;ctx3.fill();ctx3.strokeStyle=GRIDBORDER;ctx3.lineWidth=0.5;ctx3.stroke();
+      }
+      ctx3.restore();
+    }
+    if(isFull&&line_phase===0){
+      ctx3.fillStyle=ORANGE; ctx3.font='bold 11px Arial'; ctx3.textAlign='right';
+      ctx3.fillText('← 滿行！',ox+cols*sz+50,10+r*sz+sz/2+4);
+    }
+  }
+  const labels=['① 掃描：找到滿行（閃爍）','② 刪除滿行','③ 上方行下移補位','✅ 完成！分數增加'];
+  ctx3.fillStyle=ORANGE; ctx3.font='bold 12px Arial'; ctx3.textAlign='center';
+  ctx3.fillText(labels[Math.min(line_phase,3)],c3.width/2,310);
+}
+function line_score_draw(){
+  clearC(ctx3b,c3b);
+  const labels=['1行','2行','3行','4行!'],pts=[100,300,500,800];
+  ctx3b.fillStyle=ORANGE; ctx3b.font='bold 12px Arial'; ctx3b.textAlign='left';
+  ctx3b.fillText('計分表 × Level 倍率',10,20);
+  for(let i=0;i<4;i++){
+    const bw=(pts[i]/800)*150;
+    rr(ctx3b,10,34+i*46,bw,30,6);
+    ctx3b.fillStyle=COLORS[i]; ctx3b.fill();
+    ctx3b.strokeStyle=BORDERS[i]; ctx3b.lineWidth=1.5; ctx3b.stroke();
+    ctx3b.fillStyle='#111'; ctx3b.font='bold 11px Arial'; ctx3b.textAlign='left';
+    ctx3b.fillText(`${labels[i]}  ${pts[i]}分 × Lv`,16,34+i*46+19);
+  }
+}
+
+// ── ⑤ 遊戲循環 ────────────────────────────────────
+const c4=document.getElementById('c4'), ctx4=c4.getContext('2d');
+let loop_running=false, loop_raf=null, loop_t=0, loop_drop=0, loop_lv=1;
+let loop_py=0, loop_interval=800, loop_drops=0;
+const LOOP_COLS=6,LOOP_ROWS=6,LOOP_SZ=28;
+
+function loop_init(){
+  loop_running=false; loop_t=0; loop_drop=0; loop_lv=1; loop_py=0; loop_interval=800; loop_drops=0;
+  cancelAnimationFrame(loop_raf); loop_draw(0);
+}
+function loop_play(){
+  if(loop_running){loop_running=false;cancelAnimationFrame(loop_raf);return;}
+  loop_running=true;
+  let last=null;
+  function tick(ts){
+    if(!loop_running)return;
+    if(!last)last=ts;
+    const delta=ts-last; last=ts;
+    loop_t+=delta; loop_drop+=delta;
+    if(loop_drop>=loop_interval){
+      loop_drop=0; loop_py++; loop_drops++;
+      if(loop_py>=LOOP_ROWS){loop_py=0;loop_lv=Math.min(loop_lv+1,5);loop_interval=Math.max(150,800-(loop_lv-1)*150);}
+    }
+    loop_draw(delta); loop_raf=requestAnimationFrame(tick);
+  }
+  loop_raf=requestAnimationFrame(tick);
+}
+function loop_draw(delta){
+  clearC(ctx4,c4);
+  const W=c4.width,H=c4.height;
+  // Timer bar
+  const bx=20,by=18,bw=W-40,bh=22;
+  rr(ctx4,bx,by,bw,bh,8);
+  ctx4.fillStyle='rgba(255,145,77,0.1)'; ctx4.fill();
+  ctx4.strokeStyle='rgba(255,145,77,0.3)'; ctx4.lineWidth=1.5; ctx4.stroke();
+  const prog=loop_drop/loop_interval;
+  if(prog>0){
+    rr(ctx4,bx,by,bw*prog,bh,8);
+    const g=ctx4.createLinearGradient(bx,0,bx+bw,0);
+    g.addColorStop(0,'rgba(255,145,77,0.6)'); g.addColorStop(1,ORANGE);
+    ctx4.fillStyle=g; ctx4.fill();
+  }
+  ctx4.fillStyle=WHITE; ctx4.font='bold 11px Arial'; ctx4.textAlign='left';
+  ctx4.fillText(`下落計時：${Math.round(loop_drop)}ms / ${loop_interval}ms`,bx+8,by+15);
+  ctx4.fillStyle=ORANGE; ctx4.textAlign='right';
+  ctx4.fillText(`Level ${loop_lv}`,bx+bw-6,by+15);
+
+  // Mini playfield
+  const fx=20,fy=52;
+  for(let r=0;r<LOOP_ROWS;r++) for(let c=0;c<LOOP_COLS;c++){
+    ctx4.save(); rr(ctx4,fx+c*LOOP_SZ,fy+r*LOOP_SZ,LOOP_SZ-1,LOOP_SZ-1,3);
+    ctx4.fillStyle=GRID; ctx4.fill();
+    ctx4.strokeStyle=GRIDBORDER; ctx4.lineWidth=0.5; ctx4.stroke();
+    ctx4.restore();
+  }
+  const tshape=[[0,1,0],[1,1,1]];
+  drawShape(ctx4,tshape,fx+LOOP_SZ*2,fy+loop_py*LOOP_SZ,LOOP_SZ,4);
+  ctx4.save(); ctx4.globalAlpha=0.18;
+  drawShape(ctx4,tshape,fx+LOOP_SZ*2,fy+(LOOP_ROWS-2)*LOOP_SZ,LOOP_SZ,4);
+  ctx4.restore();
+
+  // Flow diagram
+  const dx=215,dy=52;
+  ctx4.fillStyle=ORANGE; ctx4.font='bold 13px Arial'; ctx4.textAlign='left';
+  ctx4.fillText('每幀執行流程：',dx,dy);
+  const steps=[
+    {label:'requestAnimationFrame()', hl:false},
+    {label:'計算 delta time（ms）',    hl:false},
+    {label:'dropCounter += delta',    hl:false},
+    {label:'計時器 ≥ 間隔？',          hl:prog>0.95},
+    {label:'  YES → 下落一格',         hl:false},
+    {label:'重繪畫面 drawBoard()',      hl:false},
+    {label:'再次呼叫 RAF ↻',           hl:false},
+  ];
+  steps.forEach((s,i)=>{
+    rr(ctx4,dx,dy+14+i*33,250,25,7);
+    ctx4.fillStyle=s.hl?'rgba(255,145,77,0.25)':'rgba(255,255,255,0.05)'; ctx4.fill();
+    ctx4.strokeStyle=s.hl?ORANGE:'rgba(255,255,255,0.12)'; ctx4.lineWidth=s.hl?2:1; ctx4.stroke();
+    ctx4.fillStyle=s.hl?ORANGE:WHITE;
+    ctx4.font=`${s.hl?'bold ':''  }11px Arial`; ctx4.textAlign='left';
+    ctx4.fillText(s.label,dx+8,dy+31+i*33);
+    if(i<steps.length-1){
+      ctx4.fillStyle='rgba(255,145,77,0.5)'; ctx4.font='12px Arial'; ctx4.textAlign='center';
+      ctx4.fillText('↓',dx+125,dy+42+i*33);
+    }
+  });
+  ctx4.fillStyle='rgba(255,255,255,0.3)'; ctx4.font='12px Arial'; ctx4.textAlign='left';
+  ctx4.fillText(`⏱ 累積：${(loop_t/1000).toFixed(1)}s     ▼ 下落：${loop_drops}次`,20,H-12);
+}
+
+gen_init();
+</script>
+</body>
+</html>
